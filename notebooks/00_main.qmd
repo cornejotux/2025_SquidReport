@@ -1,0 +1,353 @@
+---
+title: "Squid report exploration with gfwR"
+author: Jorge F. Cornejo-Donoso
+date: last-modified
+date-format: "MMMM DD, YYYY"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    lof: true
+    lot: true
+  pdf: 
+    toc: true
+    toc-depth: 3
+    lof: true
+    lot: true
+    geometry: "left=3cm,right=3cm,top=2cm,bottom=2cm"
+    number-sections: true
+    fontfamily: roboto
+    prefer-html: true
+execute:
+  cache: TRUE
+  cache.lazy: TRUE
+knitr:
+   opts_chunk: 
+     dev: "ragg_png"
+     echo: FALSE
+     warning: FALSE
+     message: FALSE
+     cache: TRUE
+     cache.lazy: TRUE
+     fig.align: 'center'
+     fig.with: 6
+     fig.height: 6
+     fig.dpi: 300
+     fig.pos: "H"
+#params:
+#  year: 2021
+#  month: 'June'
+#  min_date: '2021-06-01'
+#  max_date: '2021-06-30'
+#  min_hour: '00:00:00'
+#  max_hour: '23:59:59'
+---
+
+```{r results='hide'}
+#| message: false
+#| warning: false
+#| paged-print: true
+
+rm(list=ls())
+require(ggplot2)
+require(dplyr)
+#install.packages("devtools")
+#devtools::install_github("GlobalFishingWatch/fishwatchr")
+library(fishwatchr)
+library(lubridate)
+library(extrafont)
+library(ggridges)
+library(tidyr)
+require(sf)
+library(countrycode)
+library(rnaturalearth)
+library(rnaturalearthdata)
+library(forcats)
+library(gfwr)
+
+options(scipen=999, digits = 6)
+
+Sys.setlocale("LC_TIME", "es_ES.UTF-8") 
+con <- DBI::dbConnect(drv = bigrquery::bigquery(),
+                      project = "world-fishing-827",
+                      use_legacy_sql = FALSE)
+```
+
+```{r}
+gfwT <- theme_gfw() +
+    theme(axis.title = element_text(size = 10),
+          axis.title.x = element_text(margin = margin(t = 0.5, r = 0, b = 0, l = 0, unit = "cm")), 
+          axis.text = element_text(size = 12),
+          axis.text.x = element_text(size = 12, hjust = 1),
+          axis.text.y = element_text(size = 12),  # Keep readable tick labels
+          axis.ticks.y = element_line(color = "white"), # Ensure tick marks are visible
+          strip.text = element_text(size = 10, face="bold"),  # Reduce facet title size
+          legend.position = "right",  # Move legend to the right
+          legend.key.width = unit(.5, "cm"),
+          legend.key.height = unit(1.5, "cm")
+    )
+    
+
+theme_set(gfwT)
+
+
+```
+
+```{sql aoi, connection=con, output.var = "aoi"}
+SELECT
+  st_GeogFromText(WKT, make_valid=>TRUE) AS polygon
+  FROM
+  `world-fishing-827.ocean_shapefiles_all_purpose.squid_fleet_aoi_southeast_pacific`
+```
+
+::: {.hidden}
+# Diccionarios
+
+## De artes de pesca
+:::
+
+
+```{r}
+# 1) Diccionario de clases -> español
+clase_map <- c(
+  dredge_non_fishing   = "Draga no pesquera",
+  cargo_or_reefer      = "Carga o frigorífico",
+  passenger            = "Pasajeros",
+  specialized_reefer   = "Frigorífico especializado",
+  bunker               = "Buque de suministro de combustible",
+  drifting_longlines   = "Palangreros a la deriva",
+  trawlers             = "Arrastreros",
+  squid_jigger         = "Calamareros",
+  research             = "Buque de investigación",
+  other                = "Otro",
+  pole_and_line        = "Caña y línea",
+  set_gillnets         = "Redes de enmalle fijas",
+  supply_vessel        = "Buque de suministro",
+  set_longlines        = "Palangreros fijos",
+  well_boat            = "Buque de transporte de peces vivos",
+  bunker_or_tanker     = "Buque de combustible o petrolero",
+  reefer               = "Buque frigorífico",
+  gear                 = "Otro tipo de arte",
+  patrol_vessel        = "Buque patrullero",
+  cargo                = "Buque de carga",
+  cargo_or_tanker      = "Buque de carga o petrolero",
+  container_reefer     = "Portacontenedores frigorífico",
+  fishing              = "Pesca general",
+  inconclusive         = "Inconcluso",
+  non_fishing          = "No pesquero",
+  other_purse_seines   = "Cerqueros",
+  purse_seines         = "Cerqueros",
+  tuna_purse_seines    = "Cerqueros",
+  seismic_vessel       = "Buque sísmico",
+  tanker               = "Buque petrolero",
+  tug                  = "Remolcador"
+)
+```
+
+::: {.hidden}
+## De paises/Banderas
+:::
+
+```{r}
+traductor_es <- c(
+  "Liberia"                  = "Liberia",
+  "Singapore"                = "Singapur",
+  "Cyprus"                   = "Chipre",
+  "Panama"                   = "Panamá",
+  "Bahamas"                  = "Bahamas",
+  "Peru"                     = "Perú",
+  "Cayman Islands"           = "Islas Caimán",
+  "Marshall Islands"         = "Islas Marshall",
+  "Ecuador"                  = "Ecuador",
+  "Denmark"                  = "Dinamarca",
+  "Chile"                    = "Chile",
+  "Greece"                   = "Grecia",
+  "South Korea"              = "Corea del Sur",
+  "Germany"                  = "Alemania",
+  "China"                    = "China",
+  "Sierra Leone"             = "Sierra Leona",
+  "Hong Kong SAR China"      = "Hong Kong",
+  "Malta"                    = "Malta",
+  "United States"            = "Estados Unidos",
+  "United Kingdom"           = "Reino Unido",
+  "India"                    = "India",
+  "Portugal"                 = "Portugal",
+  "Japan"                    = "Japón",
+  "St. Vincent & Grenadines" = "San Vicente y las Granadinas",
+  "Vanuatu"                  = "Vanuatu",
+  "Norway"                   = "Noruega",
+  "Philippines"              = "Filipinas",
+  "Netherlands"              = "Países Bajos",
+  "Vietnam"                  = "Vietnam",
+  "Barbados"                 = "Barbados",
+  "Luxembourg"               = "Luxemburgo",
+  "Palau"                    = "Palaos",
+  "Antigua & Barbuda"        = "Antigua y Barbuda",
+  "Venezuela"                = "Venezuela",
+  "Nicaragua"                = "Nicaragua",
+  "Taiwan"                   = "Taiwán",
+  "Tanzania"                 = "Tanzania",
+  "Belgium"                  = "Bélgica",
+  "Malaysia"                 = "Malasia",
+  "Russia"                   = "Rusia",
+  "El Salvador"              = "El Salvador",
+  "Honduras"                 = "Honduras",
+  "Sweden"                   = "Suecia",
+  "Italy"                    = "Italia",
+  "Kuwait"                   = "Kuwait",
+  "Bermuda"                  = "Bermudas",
+  "Brazil"                   = "Brasil",
+  "Spain"                    = "España",
+  "France"                   = "Francia",
+  "Lithuania"                = "Lituania",
+  "Switzerland"              = "Suiza",
+  "Thailand"                 = "Tailandia",
+  "Curaçao"                  = "Curazao",
+  "Canada"                   = "Canadá",
+  "Turkey"                   = "Turquía",
+  "Poland"                   = "Polonia",
+  "Cook Islands"             = "Islas Cook",
+  "Gibraltar"                = "Gibraltar",
+  "Isle of Man"              = "Isla de Man",
+  "United Arab Emirates"     = "Emiratos Árabes Unidos",
+  "Belize"                   = "Belice",
+  "St. Kitts & Nevis"        = "San Cristóbal y Nieves",
+  "Kiribati"                 = "Kiribati",
+  "South Africa"             = "Sudáfrica",
+  "Papua New Guinea"         = "Papúa Nueva Guinea",
+  "Indonesia"                = "Indonesia",
+  "Grenada"                  = "Granada",
+  "Israel"                   = "Israel",
+  "Nigeria"                  = "Nigeria"
+)
+aoi <- sf::st_as_sf(aoi, wkt = "polygon", crs=st_crs(4326))
+```
+
+# Esfuerzo de Pesca Aparente AIS usando gfwR
+
+```{r eval=F}
+
+#code_rfmo <- gfw_region_id(region_name = "IATTC", region_source = "RFMO")
+
+
+fh2021 <-  gfw_ais_fishing_hours(
+              spatial_resolution = "HIGH",          
+              temporal_resolution = "YEARLY",       
+              group_by = "VESSEL_ID",               
+              start_date = "2021-01-01",            
+              end_date = "2021-12-31",              
+              region = aoi,
+              region_source = "USER_SHAPEFILE") %>% 
+            filter(`Flag` %in% c("CHN"),
+                 `Vessel Type` == "FISHING") %>% 
+            mutate(year = 2021)
+  
+
+fh2022 <-  gfw_ais_fishing_hours(
+              spatial_resolution = "HIGH",          
+              temporal_resolution = "YEARLY",       
+              group_by = "VESSEL_ID",               
+              start_date = "2022-01-01",            
+              end_date = "2022-12-31",              
+              region = aoi,
+              region_source = "USER_SHAPEFILE") %>% 
+            filter(`Flag` %in% c("CHN"),
+                   `Vessel Type` == "FISHING") %>% 
+            mutate(year = 2022)
+
+fh2023 <-  gfw_ais_fishing_hours(
+              spatial_resolution = "HIGH",          
+              temporal_resolution = "YEARLY",       
+              group_by = "VESSEL_ID",               
+              start_date = "2023-01-01",            
+              end_date = "2023-12-31",              
+              region = aoi,
+              region_source = "USER_SHAPEFILE") %>% 
+            filter(`Flag` %in% c("CHN"),
+                   `Vessel Type` == "FISHING") %>% 
+            mutate(year = 2023)
+
+fh2024 <-  gfw_ais_fishing_hours(
+              spatial_resolution = "HIGH",          
+              temporal_resolution = "YEARLY",       
+              group_by = "VESSEL_ID",               
+              start_date = "2024-01-01",            
+              end_date = "2024-12-31",              
+              region = aoi,
+              region_source = "USER_SHAPEFILE") %>% 
+            filter(`Flag` %in% c("CHN"),
+                   `Vessel Type` == "FISHING") %>% 
+            mutate(year = 2024)
+
+fh2025 <-  gfw_ais_fishing_hours(
+              spatial_resolution = "HIGH",          
+              temporal_resolution = "YEARLY",       
+              group_by = "VESSEL_ID",               
+              start_date = "2025-01-01",            
+              end_date = "2025-12-31",              
+              region = aoi,
+              region_source = "USER_SHAPEFILE") %>% 
+            filter(`Flag` %in% c("CHN"),
+                   `Vessel Type` == "FISHING") %>% 
+            mutate(year = 2025)
+
+fh_total <- rbind(fh2021, fh2022, fh2023, fh2024, fh2025)
+save(fh_total, file="../data/fh_total.rds")
+
+```
+
+```{r}
+load(file="../data/fh_total.rds")
+squidYear <- fh_total %>% 
+  group_by(Lat, Lon, year) %>% 
+  summarise(hrs = sum(`Apparent Fishing Hours`, na.rm=T))
+
+totalEffort <- gfw_map(theme = 'dark', res = 10, eezs = TRUE) +
+  geom_tile(data = squidYear, aes(x = Lon, y = Lat, fill = hrs),  show.legend = TRUE ) +
+  geom_sf(data = aoi, fill = "red", color = "red", alpha=.1, size = 1) +
+  coord_sf(xlim = c(-125, -65), ylim = c(-60, 7), crs = 4326) +
+  scale_fill_gradientn(
+      colors = gfw_palette("map_effort_dark"),
+      oob = scales::squish,
+      na.value = NA, 
+      name = "Esfuerzo de pesca \n aparente (hrs)",
+      limits = c(0, 2),  # Dynamically set max
+      breaks = seq(0, 2, by=.5),  # Adjust breakpoints
+      labels = seq(0, 2, by=.5)) +
+  labs(x="Longitud", y ="Latitud") +
+  facet_wrap(~year) +
+    theme(axis.title = element_text(size = 10),
+          axis.title.x = element_text(margin = margin(t = 0.5, r = 0, b = 0, l = 0, unit = "cm")), 
+          axis.text = element_text(size = 10),
+          axis.text.x = element_text(size = 7, angle = 45, hjust = 1),
+          axis.text.y = element_text(size = 7),  # Keep readable tick labels
+          axis.ticks.y = element_line(color = "white"), # Ensure tick marks are visible
+          strip.text = element_text(size = 10, face="bold"),  # Reduce facet title size
+          legend.position = "right",  # Move legend to the right
+          legend.key.width = unit(.5, "cm"),
+          legend.key.height = unit(1.5, "cm")
+    )
+
+totalEffort
+```
+
+# Table with numbers per year
+
+```{r}
+fh <- squidYear %>% 
+  group_by(year) %>% 
+  summarise(fh = round(sum(hrs, na.rm=T), 0)) %>% 
+  mutate(fh = format(fh,
+                big.mark = ".",   # separador de miles
+                decimal.mark = ","))
+
+fv <- fh_total %>% 
+  group_by(year, `Vessel ID`) %>% 
+  summarise(n = n()) %>% 
+  group_by(year) %>% 
+  summarise(n = n())
+
+kableExtra::kable(merge(fv, fh, by="year"), col.names = c("Año", "N° barcos", 
+                                                          "Esfuerzo (Hrs)"))
+```
+
