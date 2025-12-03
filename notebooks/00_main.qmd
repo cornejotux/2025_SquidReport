@@ -227,7 +227,7 @@ aoi <- sf::st_as_sf(aoi, wkt = "polygon", crs=st_crs(4326))
 
 ```{r eval=F}
 
-#code_rfmo <- gfw_region_id(region_name = "IATTC", region_source = "RFMO")
+#codeEEZ <- gfw_region_id(region_name = "CHL", region_source = "EEZ")
 
 
 fh2021 <-  gfw_ais_fishing_hours(
@@ -350,4 +350,634 @@ fv <- fh_total %>%
 kableExtra::kable(merge(fv, fh, by="year"), col.names = c("Año", "N° barcos", 
                                                           "Esfuerzo (Hrs)"))
 ```
+
+# Non fishing vessels
+
+```{r eval=FALSE}
+vesselsTypes <- c("CARRIER", "BUNKER", "TANKER", "CARGO_OR_TANKER",
+                  "BUNKER_OR_TANKER", "SPLY_VESSEL", "CARGO_OR_REEFER", 
+                  "SPECIALIZED_REEFER", "REEFER", "CARGO")
+
+p2020 <-  gfw_ais_presence(
+              spatial_resolution = "LOW",          
+              temporal_resolution = "YEARLY",       
+              group_by = "VESSEL_ID",               
+              start_date = "2020-01-01",            
+              end_date = "2020-12-31",              
+              region = aoi,
+              region_source = "USER_SHAPEFILE")
+p2020 <- p2020 %>% 
+              filter(`Vessel Type` %in% vesselsTypes) %>% 
+              mutate(year = 2020)
+
+p2021 <-  gfw_ais_presence(
+              spatial_resolution = "LOW",          
+              temporal_resolution = "YEARLY",       
+              group_by = "VESSEL_ID",               
+              start_date = "2021-01-01",            
+              end_date = "2021-12-31",              
+              region = aoi,
+              region_source = "USER_SHAPEFILE")
+p2021 <- p2021 %>% 
+              filter(`Vessel Type` %in% vesselsTypes) %>% 
+              mutate(year = 2021)
+
+p2022 <-  gfw_ais_presence(
+              spatial_resolution = "LOW",
+              temporal_resolution = "YEARLY",
+              group_by = "VESSEL_ID",
+              start_date = "2022-01-01",
+              end_date = "2022-12-31",
+              region = aoi,
+              region_source = "USER_SHAPEFILE")
+p2022 <- p2022 %>%
+              filter(`Vessel Type` %in% vesselsTypes) %>%
+              mutate(year = 2022)
+
+p2023 <-  gfw_ais_presence(
+              spatial_resolution = "LOW",
+              temporal_resolution = "YEARLY",
+              group_by = "VESSEL_ID",
+              start_date = "2023-01-01",
+              end_date = "2023-12-31",
+              region = aoi,
+              region_source = "USER_SHAPEFILE")
+p2023 <- p2023 %>%
+              filter(`Vessel Type` %in% vesselsTypes) %>%
+              mutate(year = 2023)
+
+p2024 <-  gfw_ais_presence(
+              spatial_resolution = "LOW",
+              temporal_resolution = "YEARLY",
+              group_by = "VESSEL_ID",
+              start_date = "2024-01-01",
+              end_date = "2024-12-31",
+              region = aoi,
+              region_source = "USER_SHAPEFILE")
+p2024 <- p2024 %>%
+              filter(`Vessel Type` %in% vesselsTypes) %>%
+              mutate(year = 2024)
+
+p2025 <-  gfw_ais_presence(
+              spatial_resolution = "LOW",
+              temporal_resolution = "YEARLY",
+              group_by = "VESSEL_ID",
+              start_date = "2025-01-01",
+              end_date = "2025-12-31",
+              region = aoi,
+              region_source = "USER_SHAPEFILE")
+p2025 <- p2025 %>%
+              filter(`Vessel Type` %in% vesselsTypes) %>%
+              mutate(year = 2025)
+
+pTotal <- rbind(p2020, p2021, p2022,p2023,p2024,p2025)
+
+save(pTotal, file = "../data/pTotal.rds")
+  
+```
+
+
+```{r}
+load("../data/pTotal.rds")
+temp <- pTotal %>% 
+          group_by(`Vessel ID`, Flag, `Vessel Type`) %>% 
+          summarise(n = n(), ph = sum(`Vessel Presence Hours`, na.rm=T)) %>% 
+          group_by(Flag, `Vessel Type`) %>% 
+          summarise(n = n(), pt = sum(ph, na.rm=T)) %>%
+        mutate(CountryName = countrycode(Flag, origin = "iso3c",
+                                         destination = "country.name")) %>%
+        mutate(CountryName = ifelse(is.na(CountryName), Flag, CountryName)) %>% 
+        mutate(CountryNameES = recode(CountryName, !!!traductor_es)) %>% 
+        select(`Vessel Type`, n, pt, CountryNameES) %>% 
+        arrange(desc(pt), desc(n))
+
+#write.csv(temp, file="~/Downloads/temp.csv")
+
+ #tabla <- temp %>%
+#  group_by(Flag, year, `Vessel Type`) %>%
+#  summarise(n = n(), pt = pt, .groups = "drop") %>%
+#  pivot_wider(names_from = Flag, values_from = n, values_fill = 0)
+
+kableExtra::kable(temp)
+```
+
+# Events
+
+## Encuentros
+
+```{r eval = F}
+
+events <- data.frame()
+for (i in 2021:2025)
+{
+  evTemp <- gfw_event(
+    event_type = "ENCOUNTER",
+    start_date = paste(i, "-01-01", sep = ""),
+    end_date   = paste(i+1, "-01-01", sep =""),
+    sort = "+start",
+    vessels = NULL,
+    flags = "CHN",
+    vessel_types = NULL,
+    region_source = "USER_SHAPEFILE",
+    region = aoi,
+    duration = 60,
+    encounter_types = c("CARRIER-FISHING", "FISHING-CARRIER", 
+                        "FISHING-SUPPORT", "SUPPORT-FISHING"),
+    gap_intentional_disabling = NULL,
+    quiet = FALSE,
+    print_request = FALSE
+  )
+  evTemp$year <- i
+  events <- bind_rows(events, evTemp)
+  Sys.sleep(2)
+}
+save(events, file="../data/events.rds")
+```
+
+
+```{r}
+load(file="../data/events.rds")
+```
+
+
+### N° de encuentros por año
+
+```{r}
+events %>% 
+  group_by(year) %>% 
+  summarise(n = n()) %>% 
+  kableExtra::kable()
+
+```
+
+## Puertos visitados despues del encuentro
+
+```{r}
+
+temp <- events$vessel_nextPort
+
+# Extraer columnas 'flag' y 'name' de cada elemento
+extraidos <- lapply(temp, function(x) {
+  # si x no tiene 'flag' o no tiene 'name', se pone NA
+  flag_val <- if ("flag" %in% names(x)) x$flag else NA
+  name_val <- if ("name" %in% names(x)) x$name else NA
+  
+  # Asegurarse de que ambos tengan longitud 1, si es vector puede que tenga más, usar por ejemplo [1]
+  data.frame(
+    flag = if (length(flag_val) >= 1) flag_val[1] else NA,
+    name = if (length(name_val) >= 1) name_val[1] else NA,
+    stringsAsFactors = FALSE
+  )
+})
+
+
+# Combinar en un solo data frame
+resultado <- do.call(rbind, extraidos)
+
+events2 <- bind_cols(events, resultado)
+
+```
+
+Ahora agrupamos por pais/puertos mas visitados.
+
+```{r}
+puertos <- events2 %>% 
+          group_by(year, flag, name) %>% 
+          summarise(n = n()) %>% 
+          arrange(desc(n)) %>% 
+          mutate(puerto = paste(flag, "-", name))
+
+ggplot(puertos) +
+    geom_bar(aes(x = puerto, y = n), stat = "identity", fill="darkorange") +
+    ggthemes::theme_few() +
+    theme(text = element_text(size = 8),
+          axis.text.x = element_text(angle = 45, hjust = 1)) +
+    facet_wrap(~year)
+
+
+
+```
+
+
+Ahora vemos los tipos y banderas de barcos con los cuales se hizo encuentros,
+
+
+```{r}
+
+temp <- events$event_info
+
+extraidos <- lapply(temp, function(x) {
+  # extraer sublista vessel_info
+  vinfo <- x$vessel
+  
+  # extraer flag y name desde vessel_info
+  flag_val <- if ("flag" %in% names(vinfo)) vinfo$flag else NA
+  name_val <- if ("name" %in% names(vinfo)) vinfo$name else NA
+  type_val <- if ("type" %in% names(vinfo)) vinfo$type else NA
+
+  data.frame(
+    flag = if (length(flag_val) >= 1) flag_val[1] else NA,
+    name = if (length(name_val) >= 1) name_val[1] else NA,
+    type = if (length(type_val) >= 1) type_val[1] else NA,
+    stringsAsFactors = FALSE
+  )
+})
+
+# Unir todo en un solo data.frame
+resultado <- do.call(rbind, extraidos)
+names(resultado) <-  c("flag2", "name2", "type2")
+
+events3 <- bind_cols(events2, resultado)
+```
+
+```{r}
+
+porTipos <- events3 %>% 
+  group_by(year, flag2, type2) %>% 
+  summarise(n = n())
+
+ggplot(porTipos, aes(x = "", y = n, fill = interaction(flag2, type2))) +
+  geom_bar(stat = "identity", width = 1) +
+  coord_polar("y") +
+  facet_wrap(~year, scales = "free") +
+  labs(fill = "Flag-Type", title = "Composicion por año (flag + type)") +
+  theme_void() +
+  theme(
+    strip.text = element_text(size = 10),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8)
+  ) +
+  scale_fill_manual(values = c(
+    "CHN.carrier"  = "#A6611A",
+    "CHN.fishing"  = "#DFC27D",
+    
+    "PAN.carrier"  = "#018571",
+    "PAN.fishing"  = "#80CDC1",
+    
+    "LBR.carrier"  = "#1A1A1A",
+    "LBR.fishing"  = "#7F7F7F",
+
+    "BES.carrier"  = "#762A83",
+    "BES.fishing"  = "#C2A5CF",
+
+    "RUS.carrier"  = "#0571B0",
+    "RUS.fishing"  = "#92C5DE",
+
+    "VUT.carrier"  = "#4D9221",
+    "VUT.fishing"  = "#A6DBA0",
+
+    "NA.fishing"   = "#BEBEBE"
+  ))
+
+```
+
+
+
+```{r}
+
+porTipos <- events3 %>% 
+  group_by(flag2, type2) %>% 
+  summarise(n = n())
+
+ggplot(porTipos, aes(x = "", y = n, fill = interaction(type2))) +
+  geom_bar(stat = "identity", width = 1) +
+  coord_polar("y") +
+  facet_wrap(~flag2, scales = "free") +
+  labs(fill = "Flag-Type", title = "Composicion por pais") +
+  theme_void() +
+  theme(
+    strip.text = element_text(size = 10),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8)
+  ) 
+```
+
+```{r}
+
+porTipos <- events3 %>% 
+  group_by(flag2, type2) %>% 
+  summarise(n = n())
+
+ggplot(porTipos, aes(x = "", y = n, fill = interaction(flag2))) +
+  geom_bar(stat = "identity", width = 1) +
+  coord_polar("y") +
+  facet_wrap(~type2, scales = "free") +
+  labs(fill = "Tipo", title = "Composicion por tipo") +
+  theme_void() +
+  theme(
+    strip.text = element_text(size = 10),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8)
+  ) 
+```
+
+## Deriva
+
+```{r eval = F}
+
+derivas <- data.frame()
+for (i in 2021:2025)
+{
+  evTemp <- gfw_event(
+    event_type = "LOITERING",
+    start_date = paste(i, "-01-01", sep = ""),
+    end_date   = paste(i+1, "-01-01", sep =""),
+    flags = "CHN",
+    vessel_types = NULL,
+    region_source = "USER_SHAPEFILE",
+    region = aoi)
+  
+  evTemp$year <- i
+  derivas <- bind_rows(derivas, evTemp)
+  Sys.sleep(2)
+}
+save(derivas, file="../data/derivas.rds")
+```
+
+
+```{r eval=FALSE}
+load(file="../data/derivas.rds")
+```
+
+
+### N° de derivas por año
+
+```{r eval=FALSE}
+derivas %>% 
+  group_by(year) %>% 
+  summarise(n = n()) %>% 
+  kableExtra::kable()
+
+```
+
+
+
+## GAPs / Apagados
+
+
+```{r eval=F}
+gaps <- data.frame()
+for (i in 2021:2025)
+{
+  evTemp <- gfw_event(
+    event_type = "GAP",
+    start_date = paste(i, "-01-01", sep = ""),
+    end_date   = paste(i+1, "-01-01", sep =""),
+    sort = "+start",
+    #vessels = NULL,
+    flags = "CHN",
+    #vessel_types = NULL,
+    region_source = "USER_SHAPEFILE",
+    region = aoi,
+    duration = 60#,
+    #gap_intentional_disabling = NULL,
+    #quiet = FALSE,
+    #print_request = FALSE
+  )
+  evTemp$year <- i
+  gaps <- bind_rows(gaps, evTemp)
+  Sys.sleep(2)
+}
+save(gaps, file="../data/gaps.rds")
+```
+
+
+```{r}
+load(file="../data/gaps.rds")
+
+```
+
+```{r}
+
+temp <- gaps$event_info
+
+# Extraer columnas 'flag' y 'name' de cada elemento
+extraidos <- lapply(temp, function(x) {
+  # si x no tiene 'flag' o no tiene 'name', se pone NA
+  off <- x$offPosition
+  on <- x$onPosition
+  
+  int_val <- if ("intentionalDisabling" %in% names(x)) x$intentionalDisabling else NA
+  distKm_val <- if ("distanceKm" %in% names(x)) x$distanceKm else NA
+  durHrs_val <- if ("durationHours" %in% names(x)) x$durationHours else NA
+  spKnots_val <- if ("impliedSpeedKnots" %in% names(x)) x$impliedSpeedKnots else NA
+  ## off
+  latOff_val <- if ("lat" %in% names(off)) off$lat else NA
+  lonOff_val <- if ("lon" %in% names(off)) off$lon else NA
+  ## on
+  latOn_val <- if ("lat" %in% names(on)) on$lat else NA
+  lonOn_val <- if ("lon" %in% names(on)) on$lon else NA
+
+  # Asegurarse de que ambos tengan longitud 1, si es vector puede que tenga más, usar por ejemplo [1]
+  data.frame(
+    int     = if (length(int_val) >= 1)     int_val[1] else NA,
+    distKm  = if (length(distKm_val) >= 1)  distKm_val[1] else NA,
+    durHrs  = if (length(durHrs_val) >= 1)  durHrs_val[1] else NA,
+    spKnots = if (length(spKnots_val) >= 1) spKnots_val[1] else NA,
+    latOff  = if (length(latOff_val) >= 1)  latOff_val[1] else NA,
+    lonOff  = if (length(lonOff_val) >= 1)  lonOff_val[1] else NA,
+    latOn   = if (length(latOn_val) >= 1)   latOn_val[1] else NA,
+    lonOn   = if (length(lonOn_val) >= 1)   lonOn_val[1] else NA,
+    stringsAsFactors = FALSE
+  )
+})
+
+
+# Combinar en un solo data frame
+resultado <- do.call(rbind, extraidos)
+
+gaps2 <- bind_cols(gaps, resultado) %>% 
+          mutate(latOn = as.numeric(latOn), 
+                 lonOn = as.numeric(lonOn))
+```
+
+### Mapa
+
+Ahora la idea es hacer un mas con unas lineas que muestren el inicio y término 
+de los gaps!
+La idea es presentar donde estos gaps se concentran.
+
+```{r}
+
+
+# Crear el plot base con flechas entre los puntos
+
+gfw_map(theme = 'dark', res = 10, eezs = TRUE) +
+  geom_sf(data = aoi, fill = "red", color = "red", alpha=0, size = .5) +
+  coord_sf(xlim = c(-125, -65), ylim = c(-60, 7), crs = 4326) +
+  geom_segment(data = gaps2, aes(x = lonOff, y = latOff,
+                   xend = lonOn, yend = latOn),
+               arrow = arrow(length = unit(0.1, "cm")),
+               color = gfw_palette("chart")[5], alpha = .2) +
+  facet_wrap(~year)
+#  geom_point(data = gaps2, aes(x = lonOff, y = latOff), color = "green", size = 0.1) +
+#  geom_point(data = gaps2, aes(x = lonOn, y = latOn), color = "red", size = .1) 
+
+```
+
+# Distancias
+
+Ahora vamos a calcular la distancia a las ZEE de Ecuador, Galapagos, Chile y
+Peru.
+
+Para esto vamos a calcular la distancia a cada uno de ellas, luego tomar la 
+mas cercana, agrupar las disncias por paises y luego calcular la distancia 
+promedio a cada una de ellas.
+
+Obtenemos las ZEE para cada AIO.
+
+```{r}
+zee <- gfw_regions(region_source = "EEZ")
+zonas <- zee %>% 
+  filter(iso %in% c("ECU", "PER", "CHL"))
+print(zonas$id)
+```
+
+
+```{r eval=F}
+#{sql bq, connection=con, output.var="aois", eval=FALSE}
+#
+    SELECT ST_GEOGFROMTEXT(wkt) as wkt, GEONAME, TERRITORY1
+    FROM
+      `world-fishing-827.ocean_shapefiles_all_purpose.marine_regions_v11`
+    WHERE
+      MRGID in (8465, 8432, 22756, 21787, 8403, 8431)
+```
+```{r}
+
+#save(aois, file="../data/zees.rds")
+load(file="../data/zees.rds")
+```
+
+
+```{r}
+library(sf)
+library(dplyr)
+library(purrr)
+
+polygons_sf <- st_as_sf(aois, wkt = "wkt", crs = 4326)
+
+points_sf <- st_as_sf(fh_total, coords = c("Lon", "Lat"), crs = 4326)
+
+# IMPORTANTE: transformar a metros (UTM) o a EPSG:3857 para distancias
+points_sf_m <- st_transform(points_sf, 3857)
+polygons_sf_m <- st_transform(polygons_sf, 3857)
+
+# 3. CALCULAR DISTANCIA A CADA POLÍGONO
+
+#dist_matrix <- st_distance(points_sf_m, polygons_sf_m)
+#save(dist_matrix, file="../data/dist_matrix.rds")
+load(file="../data/dist_matrix.rds")
+# 4. OBTENER DISTANCIA MÍNIMA Y TERRITORIO MÁS CERCANO
+
+result <- points_sf %>% 
+  mutate(
+    min_dist_m = apply(dist_matrix, 1, min),    # distancia mínima en metros
+    nearest_territory = polygons_sf$TERRITORY1[apply(dist_matrix, 1, which.min)]
+  ) %>% 
+  st_drop_geometry()
+
+# Resultado final
+
+```
+
+
+Ahora entonces podemos calcular el promedio de la distancia a laz ZEE
+desde cada pixel. Para esto lo voy a hacer como un promedio simple y otro 
+como weighed averaged usando las horas de pesca.
+
+
+```{r}
+distanciaPromedio <- result %>% 
+            group_by(year, nearest_territory) %>% 
+            summarise(th      = sum(`Apparent Fishing Hours`, na.rm=T),
+                      mDist_m = mean(min_dist_m, na.rm=T)) %>% 
+            st_drop_geometry()
+
+dist_combinado <- merge(result, distanciaPromedio,
+                      by = c("year", "nearest_territory"),
+                      all = FALSE)   # Cambia a TRUE si quieres un full join
+
+
+distWAvg <- dist_combinado %>% 
+              mutate(wDist_m = min_dist_m*`Apparent Fishing Hours`/th,
+                     ppth = `Apparent Fishing Hours`/th) %>% 
+              group_by(year, nearest_territory, th, mDist_m) %>% 
+              summarise(sum_ppth = sum(ppth, na.rm=T),
+                        wDist_m = round(sum(wDist_m, na.rm=T), 0)) %>% 
+              mutate(mDist_m = round(mDist_m, 0))
+
+
+```
+
+Ahora esto lo hacemos una tabla
+
+## Distancias promedio ponderado por horas de pesca aparente
+
+```{r}
+distWAvg %>% 
+  ungroup() %>% 
+  select(nearest_territory, year, wDist_m) %>%
+  pivot_wider(
+    names_from = year,
+    values_from = wDist_m
+  ) %>% 
+  kableExtra::kable()
+```
+
+## Distancias promedio (sin ponderar)
+
+```{r}
+distWAvg %>% 
+  ungroup() %>% 
+  select(nearest_territory, year, mDist_m) %>%
+  pivot_wider(
+    names_from = year,
+    values_from = mDist_m
+  ) %>% 
+  kableExtra::kable()
+```
+
+# Barcos Squid Jigger en el área
+
+```{r eval=FALSE}
+sj <- data.frame()
+for (i in 2021:2025)
+{
+  temp <- gfw_ais_presence(
+              spatial_resolution = "LOW",
+              temporal_resolution = "YEARLY",
+              group_by = "VESSEL_ID",
+              start_date = paste(i, "-01-01", sep=""),
+              end_date = paste(i+1, "-01-01", sep=""),
+              region = aoi,
+              region_source = "USER_SHAPEFILE",
+              filter_by = "vessel_type = 'fishing'")
+  temp2 <- temp %>% 
+            filter(`Gear Type` == "SQUID_JIGGER")
+  sj <- bind_rows(sj, temp2)
+}
+write.csv(sj, file="../data/squid_jiggers_pres.csv")
+```
+
+```{r}
+sj <- read.csv(file="../data/squid_jiggers_pres.csv")
+
+sqidJiggers <- sj %>% 
+                group_by(Time.Range, Vessel.ID, Flag, Vessel.Name) %>% 
+                summarise(n = n()) %>% 
+                group_by(Time.Range, Flag) %>% 
+                summarise(n = n())
+              
+
+sqidJiggers %>% 
+  pivot_wider(
+    names_from = Flag,
+    values_from = n
+  ) %>% 
+  kableExtra::kable()
+
+```
+
+
 
