@@ -304,7 +304,7 @@ squidYear <- fh_total %>%
 
 totalEffort <- gfw_map(theme = 'dark', res = 10, eezs = TRUE) +
   geom_tile(data = squidYear, aes(x = Lon, y = Lat, fill = hrs),  show.legend = TRUE ) +
-  geom_sf(data = aoi, fill = "red", color = "red", alpha=.1, size = 1) +
+  geom_sf(data = aoi, fill = "red", color = "red", alpha=.1, size = .2) +
   coord_sf(xlim = c(-125, -65), ylim = c(-60, 7), crs = 4326) +
   scale_fill_gradientn(
       colors = gfw_palette("map_effort_dark"),
@@ -475,17 +475,17 @@ for (i in 2021:2025)
     start_date = paste(i, "-01-01", sep = ""),
     end_date   = paste(i+1, "-01-01", sep =""),
     sort = "+start",
-    vessels = NULL,
+    #vessels = NULL,
     flags = "CHN",
-    vessel_types = NULL,
+    #vessel_types = NULL,
     region_source = "USER_SHAPEFILE",
     region = aoi,
-    duration = 60,
+    #duration = 60,
     encounter_types = c("CARRIER-FISHING", "FISHING-CARRIER", 
-                        "FISHING-SUPPORT", "SUPPORT-FISHING"),
-    gap_intentional_disabling = NULL,
-    quiet = FALSE,
-    print_request = FALSE
+                        "FISHING-SUPPORT", "SUPPORT-FISHING")#,
+    #gap_intentional_disabling = NULL,
+    #quiet = FALSE,
+    #print_request = FALSE
   )
   evTemp$year <- i
   events <- bind_rows(events, evTemp)
@@ -671,47 +671,6 @@ ggplot(porTipos, aes(x = "", y = n, fill = interaction(flag2))) +
   ) 
 ```
 
-## Deriva
-
-```{r eval = F}
-
-derivas <- data.frame()
-for (i in 2021:2025)
-{
-  evTemp <- gfw_event(
-    event_type = "LOITERING",
-    start_date = paste(i, "-01-01", sep = ""),
-    end_date   = paste(i+1, "-01-01", sep =""),
-    flags = "CHN",
-    vessel_types = NULL,
-    region_source = "USER_SHAPEFILE",
-    region = aoi)
-  
-  evTemp$year <- i
-  derivas <- bind_rows(derivas, evTemp)
-  Sys.sleep(2)
-}
-save(derivas, file="../data/derivas.rds")
-```
-
-
-```{r eval=FALSE}
-load(file="../data/derivas.rds")
-```
-
-
-### N° de derivas por año
-
-```{r eval=FALSE}
-derivas %>% 
-  group_by(year) %>% 
-  summarise(n = n()) %>% 
-  kableExtra::kable()
-
-```
-
-
-
 ## GAPs / Apagados
 
 
@@ -803,7 +762,7 @@ La idea es presentar donde estos gaps se concentran.
 # Crear el plot base con flechas entre los puntos
 
 gfw_map(theme = 'dark', res = 10, eezs = TRUE) +
-  geom_sf(data = aoi, fill = "red", color = "red", alpha=0, size = .5) +
+  geom_sf(data = aoi, fill = "red", color = "red", alpha=0, size = .2) +
   coord_sf(xlim = c(-125, -65), ylim = c(-60, 7), crs = 4326) +
   geom_segment(data = gaps2, aes(x = lonOff, y = latOff,
                    xend = lonOn, yend = latOn),
@@ -829,7 +788,7 @@ Obtenemos las ZEE para cada AIO.
 ```{r}
 zee <- gfw_regions(region_source = "EEZ")
 zonas <- zee %>% 
-  filter(iso %in% c("ECU", "PER", "CHL"))
+  filter(iso %in% c("ECU", "PER"))
 print(zonas$id)
 ```
 
@@ -841,7 +800,7 @@ print(zonas$id)
     FROM
       `world-fishing-827.ocean_shapefiles_all_purpose.marine_regions_v11`
     WHERE
-      MRGID in (8465, 8432, 22756, 21787, 8403, 8431)
+      MRGID in (8432, 8403, 8431)
 ```
 ```{r}
 
