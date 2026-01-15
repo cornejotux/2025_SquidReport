@@ -90,7 +90,6 @@ gfwT <- theme_gfw() +
 
 theme_set(gfwT)
 
-
 ```
 
 ```{sql aoi, connection=con, output.var = "aoi"}
@@ -221,7 +220,28 @@ traductor_es <- c(
   "Nigeria"                  = "Nigeria"
 )
 aoi <- sf::st_as_sf(aoi, wkt = "polygon", crs=st_crs(4326))
+
+
 ```
+
+Sew exporta el AOI para poder usarla en la plataforma
+
+```{r eval=F}
+# Crear carpeta temporal (opcional pero recomendado)
+out_dir <- "~/Downloads"
+dir.create(out_dir, showWarnings = FALSE)
+
+# Escribir shapefile
+st_write(
+  aoi,
+  dsn = file.path(out_dir, "aoi.shp"),
+  delete_layer = TRUE
+)
+
+```
+
+
+
 
 # Esfuerzo de Pesca Aparente AIS usando gfwR
 
@@ -440,15 +460,15 @@ save(pTotal, file = "../data/pTotal.rds")
 ```{r}
 load("../data/pTotal.rds")
 temp <- pTotal %>% 
-          group_by(`Vessel ID`, Flag, `Vessel Type`) %>% 
+          group_by(`Vessel ID`, `Vessel Type`, year) %>% 
           summarise(n = n(), ph = sum(`Vessel Presence Hours`, na.rm=T)) %>% 
-          group_by(Flag, `Vessel Type`) %>% 
+          group_by(year, `Vessel Type`) %>% 
           summarise(n = n(), pt = sum(ph, na.rm=T)) %>%
-        mutate(CountryName = countrycode(Flag, origin = "iso3c",
-                                         destination = "country.name")) %>%
-        mutate(CountryName = ifelse(is.na(CountryName), Flag, CountryName)) %>% 
-        mutate(CountryNameES = recode(CountryName, !!!traductor_es)) %>% 
-        select(`Vessel Type`, n, pt, CountryNameES) %>% 
+        #mutate(CountryName = countrycode(Flag, origin = "iso3c",
+        #                                 destination = "country.name")) %>%
+        #mutate(CountryName = ifelse(is.na(CountryName), Flag, CountryName)) %>% 
+        #mutate(CountryNameES = recode(CountryName, !!!traductor_es)) %>% 
+        select(year, `Vessel Type`, n, pt) %>% #, CountryNameES) %>% 
         arrange(desc(pt), desc(n))
 
 #write.csv(temp, file="~/Downloads/temp.csv")
@@ -502,11 +522,20 @@ load(file="../data/events.rds")
 
 ### N° de encuentros por año
 
-```{r}
-events %>% 
-  group_by(year) %>% 
-  summarise(n = n()) %>% 
-  kableExtra::kable()
+```{r} 
+
+pplo <- events %>% 
+ # mutate(nextPortEnventID = vessel_nextPort[[1]]$portVisitEventId,
+  #       carrssvid  = event_info[[1]]$vessel$ssvid,
+  #       carrName   = event_info[[1]]$vessel$name,
+  #       carrCountry   = event_info[[1]]$vessel$flag) %>% 
+  group_by(year ) %>% #, nextPortEnventID) %>% 
+  #summarise(n = n()) %>% 
+  #group_by(year) %>% 
+  summarise(n = n())
+
+
+  kableExtra::kable(pplo)
 
 ```
 
@@ -521,11 +550,13 @@ extraidos <- lapply(temp, function(x) {
   # si x no tiene 'flag' o no tiene 'name', se pone NA
   flag_val <- if ("flag" %in% names(x)) x$flag else NA
   name_val <- if ("name" %in% names(x)) x$name else NA
+  portEvent_id  <- if("portVisitEventId" %in% names(x)) x$portVisitEventId else NA
   
   # Asegurarse de que ambos tengan longitud 1, si es vector puede que tenga más, usar por ejemplo [1]
   data.frame(
     flag = if (length(flag_val) >= 1) flag_val[1] else NA,
     name = if (length(name_val) >= 1) name_val[1] else NA,
+    portEvent_id = if (length(portEvent_id) >= 1) portEvent_id[1] else NA,
     stringsAsFactors = FALSE
   )
 })
@@ -542,7 +573,7 @@ Ahora agrupamos por pais/puertos mas visitados.
 
 ```{r}
 puertos <- events2 %>% 
-          group_by(year, flag, name) %>% 
+          group_by(year, flag, name, ) %>% 
           summarise(n = n()) %>% 
           arrange(desc(n)) %>% 
           mutate(puerto = paste(flag, "-", name))
@@ -670,6 +701,77 @@ ggplot(porTipos, aes(x = "", y = n, fill = interaction(flag2))) +
     legend.text = element_text(size = 8)
   ) 
 ```
+
+
+## Visitas a puertos
+
+
+```{r eval=F}
+ports <- data.frame()
+eezs <- c(8465, 8432, 8431, 8403) # CHile, Peru, Ecuador, Galapagos
+for (i in 2021:2025)
+{
+  for (j in eezs)
+    {
+      evTemp <- gfw_event(
+        event_type = "PORT_VISIT",
+        start_date = paste(i, "-01-01", sep = ""),
+        end_date   = paste(i+1, "-01-01", sep =""),
+        sort = "+start",
+        #vessels = NULL,
+        flags = "CHN",
+        vessel_types = "FISHING",
+        region_source = "EEZ",
+        region = j)
+      evTemp$eez <- j
+      evTemp$year <- i
+      ports <- bind_rows(ports, evTemp)
+      
+    }
+  Sys.sleep(2)
+}
+#save(ports, file="../data/ports.rds")
+```
+
+\newpage
+
+```{r}
+
+load(file="../data/ports.rds")
+
+ports <- ports %>% 
+              filter(!is.na(eventId)) %>% 
+              mutate(year = year(end))
+
+
+intermediate_ids <- lapply(ports$event_info, function(x) x$intermediateAnchorage$id)
+ports <- cbind(ports, data.frame(intermediate_id = unlist(intermediate_ids), stringsAsFactors = FALSE))
+
+
+visitasPuerto <- ports %>% 
+          group_by(year, intermediate_id) %>% 
+          summarise(n = n())
+
+
+# Crear la tabla pivote con columna de Totales
+tabla <- visitasPuerto %>%
+  filter(year < 2026) %>% 
+  group_by(intermediate_id, year) %>%
+  summarise(n = sum(n, na.rm = TRUE), .groups = "drop") %>%
+  pivot_wider(
+    names_from = year,
+    names_sort = TRUE,
+    values_from = n,
+    values_fill = 0
+  ) %>%
+  mutate(Total = rowSums(across(where(is.numeric))))
+
+# Ver la tabla
+knitr::kable(tabla)
+
+```
+
+
 
 ## GAPs / Apagados
 
@@ -832,11 +934,20 @@ load(file="../data/dist_matrix.rds")
 result <- points_sf %>% 
   mutate(
     min_dist_m = apply(dist_matrix, 1, min),    # distancia mínima en metros
+    min_dist_mn = min_dist_m * 0.000539957,
     nearest_territory = polygons_sf$TERRITORY1[apply(dist_matrix, 1, which.min)]
-  ) %>% 
-  st_drop_geometry()
+  ) #%>% 
+  #st_drop_geometry()
 
 # Resultado final
+
+
+gfw_map(theme = 'dark', res = 10, eezs = TRUE) +
+  geom_sf(data = aoi, fill = "red", color = "red", alpha=0, size = .2) +
+  geom_sf(data = result, aes(color = nearest_territory), size=.01) +
+  coord_sf(xlim = c(-125, -65), ylim = c(-60, 7), crs = 4326) +
+  facet_grid(year~nearest_territory)
+  
 
 ```
 
@@ -850,7 +961,8 @@ como weighed averaged usando las horas de pesca.
 distanciaPromedio <- result %>% 
             group_by(year, nearest_territory) %>% 
             summarise(th      = sum(`Apparent Fishing Hours`, na.rm=T),
-                      mDist_m = mean(min_dist_m, na.rm=T)) %>% 
+                      mDist_m = mean(min_dist_m, na.rm=T),
+                      mDist_mn = mean(min_dist_mn, na.rm=T)) %>% 
             st_drop_geometry()
 
 dist_combinado <- merge(result, distanciaPromedio,
@@ -860,11 +972,14 @@ dist_combinado <- merge(result, distanciaPromedio,
 
 distWAvg <- dist_combinado %>% 
               mutate(wDist_m = min_dist_m*`Apparent Fishing Hours`/th,
+                     wDist_mn = min_dist_mn*`Apparent Fishing Hours`/th,
                      ppth = `Apparent Fishing Hours`/th) %>% 
               group_by(year, nearest_territory, th, mDist_m) %>% 
               summarise(sum_ppth = sum(ppth, na.rm=T),
-                        wDist_m = round(sum(wDist_m, na.rm=T), 0)) %>% 
-              mutate(mDist_m = round(mDist_m, 0))
+                        wDist_m = round(sum(wDist_m, na.rm=T), 0),
+                        wDist_mn = round(sum(wDist_mn, na.rm=T), 0)) %>% 
+              mutate(wDist_m = round(wDist_m, 0),
+                     wDist_mn = round(wDist_mn, 0))
 
 
 ```
@@ -876,10 +991,10 @@ Ahora esto lo hacemos una tabla
 ```{r}
 distWAvg %>% 
   ungroup() %>% 
-  select(nearest_territory, year, wDist_m) %>%
+  select(nearest_territory, year, wDist_mn) %>%
   pivot_wider(
     names_from = year,
-    values_from = wDist_m
+    values_from = wDist_mn
   ) %>% 
   kableExtra::kable()
 ```
@@ -887,15 +1002,76 @@ distWAvg %>%
 ## Distancias promedio (sin ponderar)
 
 ```{r}
-distWAvg %>% 
+distanciaPromedio %>% 
   ungroup() %>% 
-  select(nearest_territory, year, mDist_m) %>%
+  select(nearest_territory, year, mDist_mn) %>%
   pivot_wider(
     names_from = year,
-    values_from = mDist_m
+    values_from = mDist_mn
   ) %>% 
   kableExtra::kable()
 ```
+
+## Nueva Logica para el calculo de distancia
+
+Este calculo de hace de la siguiente forma:
+1. Para cada barco, año y EEZ se toma la distancia minima de los barcos que hayan
+operado por lo menos 24 horas cercano a la EEZ.
+2. Se calcula el promedio de las distancias mínimas de los barcos por año e EEZ.
+
+```{r}
+distMinBarco <- result %>% 
+            group_by(year, `Vessel ID`, nearest_territory) %>% 
+            summarise(th      = sum(`Apparent Fishing Hours`, na.rm=T),
+                      minDist_mn = min(min_dist_mn, na.rm=T)) %>% 
+            filter(th>=24) %>% 
+            group_by(year, nearest_territory) %>% 
+            st_drop_geometry()
+
+
+result_Nosf <- result %>% 
+            st_drop_geometry()
+
+# Paso 2: Unir con el dataset original para obtener solo las filas con la distancia mínima
+result_minDist <- result %>%
+  inner_join(distMinBarco, 
+             by = c("year", "Vessel ID", "nearest_territory")) %>%
+  filter(min_dist_mn == minDist_mn)
+
+
+
+
+distMinBarco %>% 
+            summarise(meanMinDist_mn = round(mean(minDist_mn, na.rm=T), 0)) %>% 
+            st_drop_geometry() %>% 
+            ungroup() %>% 
+            select(nearest_territory, year, meanMinDist_mn) %>%
+            pivot_wider(
+              names_from = year,
+              values_from = meanMinDist_mn
+            ) %>% 
+            kableExtra::kable()
+
+```
+
+
+Ahora hacemos un mapa para ver como anda la situacion
+```{r}
+temp <- result_minDist %>% 
+          filter(nearest_territory == "Galapagos")
+
+
+gfw_map(theme = 'dark', res = 10, eezs = TRUE) +
+  geom_sf(data = aoi, fill = "red", color = "red", alpha=0, size = .2) +
+  geom_sf(data = temp, aes(color = nearest_territory), size=.01) +
+  coord_sf(xlim = c(-125, -65), ylim = c(-60, 7), crs = 4326) +
+  facet_wrap(~year)
+
+```
+  
+  
+
+
 
 # Barcos Squid Jigger en el área
 
